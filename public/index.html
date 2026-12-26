@@ -2606,6 +2606,11 @@
     .submit-btn.loading .btn-spinner { display: block; }
     .submit-btn.loading .btn-arrow   { display: none; }
     @keyframes spinBtn { to { transform: rotate(360deg); } }
+    .mail-fallback { margin-top: 20px; padding: 18px 20px; background: #fff; border: 2px solid var(--yellow); border-radius: 8px; font-size: 14px; line-height: 1.8; }
+    .mail-fallback[hidden] { display: none; }
+    .mail-fallback a { color: #00718e; font-weight: 700; text-decoration: underline; }
+    .mail-fallback textarea { width: 100%; height: 150px; margin: 10px 0; padding: 10px; font: inherit; font-size: 13px; }
+    .mail-fallback button { padding: 10px 18px; border-radius: 6px; background: var(--yellow); color: #fff; font-weight: 700; }
   </style>
 </head>
 <body>
@@ -3179,9 +3184,9 @@
       <!-- フォーム -->
       <div class="rv d2">
         <!--
-          【Formspree設定手順】
-          1. https://formspree.io/ で無料登録（月50件まで無料）
-          2. New Form を作成 → 発行された ID を下記 FORMSPREE_ENDPOINT の YOUR_FORM_ID に貼り付ける
+          【送信先の設定】
+          このページの下の方にある FORM_ENDPOINT に、フォーム受付サービスのURLを入れる。
+          空のままなら、入力内容を info@ringclass.net あてのメールにする動きになる。
         -->
         <form id="contact-form" novalidate>
           <div class="form-grid">
@@ -3225,9 +3230,17 @@
 
           <button type="submit" class="submit-btn" id="submit-btn">
             <span class="btn-spinner" aria-hidden="true"></span>
-            <span>送信する</span>
+            <span id="submit-label">送信する</span>
             <svg class="btn-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
           </button>
+          <div class="mail-fallback" id="mail-fallback" role="status" hidden>
+            <strong>まだ送信は終わっていません。</strong><br>
+            <span id="mail-note">開いたメールをそのまま送ってください。</span><br>
+            メールが開かないときは、下の内容をコピーしてお送りください。<br>
+            送り先：<a id="mail-link" href="mailto:info@ringclass.net">info@ringclass.net</a>
+            <textarea id="mail-text" readonly aria-label="お問い合わせの内容"></textarea>
+            <button type="button" id="mail-copy">内容をコピー</button>
+          </div>
           <p class="form-note">
             ※ 通常2営業日以内にご返信いたします。<br>
             ※ お急ぎの場合は、電話でお問い合わせください。
@@ -3704,19 +3717,57 @@
   })();
 
   /* =========================================
-     お問い合わせフォーム送信（Formspree）
+     お問い合わせフォーム送信
      =========================================
-     【設定方法】
-     1. https://formspree.io/ で無料登録
-     2. New Form を作成 → 発行された ID を下記に貼り付ける
+     FORM_ENDPOINT に受付サービスのURLを入れると、画面上でそのまま送信される。
+       例: 'https://formspree.io/f/（発行されたID）'
+     空のままなら、入力内容を MAIL_TO あてのメールにして開く。
   */
   (function() {
-    const FORMSPREE_ENDPOINT = 'https://formspree.io/f/YOUR_FORM_ID';
+    const FORM_ENDPOINT = '';  // ★ ここに受付サービスのURLを入れる
+    const MAIL_TO = 'info@ringclass.net';
 
     const form    = document.getElementById('contact-form');
     const btn     = document.getElementById('submit-btn');
     const toastEl = document.getElementById('toast');
     let toastTimer = null;
+
+    if (!FORM_ENDPOINT) document.getElementById('submit-label').textContent = 'メールを作成する';
+
+    function openMail(d) {
+      const subject = d.subject || (d.type ? d.type + 'の相談' : 'ホームページからのお問い合わせ');
+      const body = [
+        'お名前：' + d.last_name + ' ' + d.first_name,
+        'メールアドレス：' + d.email,
+        'お問い合わせの種類：' + (d.type || '（未選択）'),
+        '',
+        d.message,
+      ].join('\n');
+      const mailUrl = (s, b) => 'mailto:' + MAIL_TO + '?subject=' + encodeURIComponent(s) + '&body=' + encodeURIComponent(b.replace(/\n/g, '\r\n'));
+      const copyText = '件名：' + subject + '\n' + body;
+      let url = mailUrl(subject, body);
+      let note = '開いたメールをそのまま送ってください。';
+      /* 文章が長いとメールソフトが開かないことがある（とくにWindows）。その時は、コピーして貼り付けてもらう */
+      const isLong = url.length > (/Windows/.test(navigator.userAgent) ? 1900 : 6000);
+      if (isLong) {
+        url = mailUrl(subject.slice(0, 40), '');
+        note = '文章が長いので、先に「内容をコピー」を押してください。そのあと下のアドレスを押すとメールが開くので、貼り付けて送ってください。';
+      }
+      document.getElementById('mail-note').textContent = note;
+      document.getElementById('mail-copy').textContent = '内容をコピー';
+      document.getElementById('mail-link').href = url;
+      document.getElementById('mail-text').value = copyText;
+      const box = document.getElementById('mail-fallback');
+      box.hidden = false;
+      box.scrollIntoView({ block: 'nearest' });
+      if (!isLong) window.location.href = url;
+    }
+    document.getElementById('mail-copy').addEventListener('click', async e => {
+      const area = document.getElementById('mail-text');
+      try { await navigator.clipboard.writeText(area.value); }
+      catch { area.select(); document.execCommand('copy'); }
+      e.target.textContent = 'コピーしました';
+    });
 
     function showToast(msg, type) {
       clearTimeout(toastTimer);
@@ -3760,8 +3811,6 @@
         return;
       }
 
-      btn.classList.add('loading');
-
       const data = {
         last_name:  document.getElementById('f-last').value.trim(),
         first_name: document.getElementById('f-first').value.trim(),
@@ -3771,8 +3820,12 @@
         message:    document.getElementById('f-msg').value.trim(),
       };
 
+      if (!FORM_ENDPOINT) { openMail(data); return; }
+
+      btn.classList.add('loading');
+
       try {
-        const res = await fetch(FORMSPREE_ENDPOINT, {
+        const res = await fetch(FORM_ENDPOINT, {
           method:  'POST',
           headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
           body:    JSON.stringify(data),
